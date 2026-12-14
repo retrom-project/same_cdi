@@ -100,9 +100,11 @@ public:
 	{
 		ssize_t result;
 
-#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__bsdi__) || defined(__DragonFly__) || defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__bsdi__) || defined(__DragonFly__) || defined(__ANDROID__)
 		result = ::pread(m_fd, buffer, size_t(count), off_t(std::make_unsigned_t<off_t>(offset)));
-#elif defined(_WIN32) || defined(SDLMAME_NO64BITIO)
+#elif defined(__EMSCRIPTEN__) || defined(_WIN32) || defined(SDLMAME_NO64BITIO)
+		// On Emscripten, route reads through lseek + read (WASI fd_read) so Asyncify
+		// on-demand Content I/O only needs to instrument wasi_snapshot_preview1.fd_read.
 		if (lseek(m_fd, off_t(std::make_unsigned_t<off_t>(offset)), SEEK_SET) < 0)
 			return std::error_condition(errno, std::generic_category());
 		result = ::read(m_fd, buffer, size_t(count));
