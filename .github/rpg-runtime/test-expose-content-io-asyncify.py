@@ -363,7 +363,7 @@ def parse_wasm_imports(wasm_path: Path) -> set[tuple[str, str]]:
     return imports
 
 
-def verify_built_js(path: Path) -> None:
+def verify_built_js(path: Path) -> str:
     payload = path.read_bytes()
     required = [
         b'Module["retromContentIOAsyncify"]=()=>Asyncify;',
@@ -379,14 +379,24 @@ def verify_built_js(path: Path) -> None:
             raise SystemExit(f"Built JS missing marker: {marker!r}")
     if b"importPattern=/^(fd_read|" not in payload and b"|fd_read|" not in payload:
         raise SystemExit("Built JS missing fd_read in Asyncify importPattern")
-    print(f"Built JS Asyncify contract ({path.name}): PASS")
+    text = payload.decode("utf-8", "replace")
+    m_read = re.search(r"([A-Za-z0-9_$]+):_fd_read\b", text)
+    if not m_read:
+        raise SystemExit("Built JS wasmImports missing _fd_read binding")
+    if re.search(r"[A-Za-z0-9_$]+:_fd_pread\b", text):
+        raise SystemExit("Built JS wasmImports must not bind _fd_pread")
+    print(f"Built JS Asyncify contract ({path.name}): PASS (fd_read import key={m_read.group(1)})")
+    return m_read.group(1)
 
 
-def verify_built_wasm(path: Path) -> None:
+def verify_built_wasm(path: Path, fd_read_key: str) -> None:
     imports = parse_wasm_imports(path)
-    if ("wasi_snapshot_preview1", "fd_read") not in imports:
-        raise SystemExit("Built WASM missing wasi_snapshot_preview1.fd_read import")
-    print(f"Built WASM fd_read import check ({path.name}): PASS (fd_pread imported={('wasi_snapshot_preview1', 'fd_pread') in imports})")
+    matched = [imp for imp in imports if imp[1] == fd_read_key]
+    if not matched:
+        raise SystemExit(f"Built WASM missing fd_read import key {fd_read_key!r}")
+    if ("wasi_snapshot_preview1", "fd_pread") in imports:
+        raise SystemExit("Built WASM must not import wasi_snapshot_preview1.fd_pread")
+    print(f"Built WASM fd_read import check ({path.name}): PASS ({matched[0][0]}.{matched[0][1]}, fd_pread=False)")
 
 
 def main() -> None:
@@ -434,10 +444,11 @@ def main() -> None:
         driver.write_text(NODE_DRIVER)
         subprocess.run([node, str(driver), str(target)], check=True)
 
+    fd_read_key = "fd_read"
     if args.built_js:
-        verify_built_js(args.built_js)
+        fd_read_key = verify_built_js(args.built_js)
     if args.built_wasm:
-        verify_built_wasm(args.built_wasm)
+        verify_built_wasm(args.built_wasm, fd_read_key)
 
 
 if __name__ == "__main__":

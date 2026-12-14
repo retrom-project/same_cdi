@@ -25,14 +25,48 @@ import sys
 
 path = Path(sys.argv[1])
 source = path.read_text()
+assert_line = '   LDFLAGS += -s ASSERTIONS\n'
+if source.count(assert_line) != 1:
+    raise SystemExit("pinned RetroArch same_cdi ASSERTIONS setting changed")
+# Remove debug ASSERTIONS overhead (EXCEPTION_CATCHING_ALLOWED stays intact).
+source = source.replace(assert_line, '', 1)
+
 old = 'LDFLAGS += -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=8192\n'
 if source.count(old) != 1:
     raise SystemExit("pinned RetroArch Asyncify build setting changed")
 # The shared JS FS read can suspend while fd_read is on the Wasm stack during
-# MAME chd_file / cdrom_file on-demand disc reads.
+# MAME chd_file / cdrom_file on-demand disc reads (via cdicdic_device::sector_tick
+# -> process_disc_sector and startup ROM/CHD loaders). Exclude hot non-I/O MAME
+# 68000/SCC68070 CPU, MCD212 video, slave MCU, audio/XA decoding, and software
+# renderer loops from Asyncify instrumentation.
+asyncify_remove = ",".join([
+    "m68000_base_device::*",
+    "scc68070_base_device::*",
+    "scc68070_device::*",
+    "mcd212_device::*",
+    "cdislave_hle_device::*",
+    "m6805_base_device::*",
+    "m68hc05*",
+    "mcs51_cpu_device::*",
+    "cdicdic_device::decode_*",
+    "cdicdic_device::play_*",
+    "cdicdic_device::ram_*",
+    "cdicdic_device::regs_*",
+    "dmadac_sound_device::*",
+    "sound_stream::*",
+    "sound_manager::*",
+    "software_renderer*",
+    "render_container::*",
+    "palette_device::*",
+    "address_space_specific*",
+    "handler_entry_read*",
+    "handler_entry_write*",
+])
 path.write_text(source.replace(
     old,
-    'LDFLAGS += -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=65536 -s ASYNCIFY_IMPORTS=wasi_snapshot_preview1.fd_read\n',
+    'LDFLAGS += -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=65536 '
+    '-s ASYNCIFY_IMPORTS=wasi_snapshot_preview1.fd_read '
+    f'-s ASYNCIFY_REMOVE="{asyncify_remove}"\n',
     1,
 ))
 PY
