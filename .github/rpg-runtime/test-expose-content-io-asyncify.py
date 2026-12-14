@@ -399,6 +399,22 @@ def verify_built_wasm(path: Path, fd_read_key: str) -> None:
     print(f"Built WASM fd_read import check ({path.name}): PASS ({matched[0][0]}.{matched[0][1]}, fd_pread=False)")
 
 
+def verify_top_level_audio_flush() -> None:
+    retro_sound = (REPO / "src/osd/modules/sound/retro_sound.cpp").read_text(encoding="utf-8")
+    m_update = re.search(
+        r"virtual void update_audio_stream\([^)]*\)\s*\{(.*?)\}",
+        retro_sound,
+        re.S,
+    )
+    if not m_update or "audio_batch_cb(" in m_update.group(1) or "retrom_queue_audio(" not in m_update.group(1):
+        raise SystemExit("sound_retro::update_audio_stream must queue audio via retrom_queue_audio")
+    libretro_cpp = (REPO / "src/osd/libretro/libretro-internal/libretro.cpp").read_text(encoding="utf-8")
+    m_run = re.search(r"void retro_run\s*\(void\)\s*\{(.*?)\n\}", libretro_cpp, re.S)
+    if not m_run or "retrom_flush_audio();" not in m_run.group(1):
+        raise SystemExit("retro_run must flush buffered audio via retrom_flush_audio")
+    print("same_cdi top-level retro_run audio flush check: PASS")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--built-js", type=Path)
@@ -406,6 +422,7 @@ def main() -> None:
     args = parser.parse_args()
 
     verify_posixfile_emscripten_read()
+    verify_top_level_audio_flush()
 
     with tempfile.TemporaryDirectory() as raw_tmp:
         tmp = Path(raw_tmp)
