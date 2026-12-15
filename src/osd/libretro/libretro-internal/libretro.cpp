@@ -659,18 +659,22 @@ void retro_init (void)
 
 extern void retro_finish();
 extern void retro_main_loop();
+extern void retrom_flush_audio();
+extern void retrom_clear_audio();
 int RLOOP=1;
 static int mfirst=1;
 
 void retro_deinit(void)
 {
    printf("RETRO DEINIT\n");
+   retrom_clear_audio();
    if(retro_load_ok)retro_finish();
    mfirst=1;
 }
 
 void retro_reset (void)
 {
+   retrom_clear_audio();
    mame_reset = 1;
 }
 
@@ -698,6 +702,7 @@ void retro_run (void)
       }
       if (log_cb)log_cb(RETRO_LOG_INFO,"MAIN FIRST\n");
       update_runtime_variables();
+      retrom_flush_audio();
       return;
    }
 
@@ -723,6 +728,7 @@ void retro_run (void)
 
 	if(retro_pause==0)retro_main_loop();
 	RLOOP=1;
+	retrom_flush_audio();
 
 //FIXME: re-add way to handle OGL
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)

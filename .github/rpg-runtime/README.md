@@ -20,6 +20,22 @@ An old checkpoint also preserves the guest driver's execution state, so it may
 continue the interrupted audio until the guest starts a new stream. A fresh boot
 is required when comparing initialization timing.
 
+## On-demand Range Content I/O
+
+Under `__EMSCRIPTEN__`, `src/osd/modules/file/posixfile.cpp` routes
+`posix_osd_file::read()` through `lseek()` + `::read()` (`wasi_snapshot_preview1.fd_read`)
+instead of `::pread()` (`fd_pread`). `build-emulatorjs-core.sh` drops upstream
+`Makefile.emulatorjs`'s debug `-s ASSERTIONS` flag (preserving
+`EXCEPTION_CATCHING_ALLOWED`), raises `-s ASYNCIFY_STACK_SIZE=65536`, adds
+`-s ASYNCIFY_IMPORTS=wasi_snapshot_preview1.fd_read`, and excludes hot non-I/O
+MAME 68000/SCC68070 CPU, MCD212 video, slave MCU, memory-bus, audio, and
+software-renderer loops via `-s ASYNCIFY_REMOVE` (keeping
+`cdicdic_device::sector_tick` / `process_disc_sector` / `chd_file` / startup
+loaders Asyncify-safe). `expose-content-io-asyncify.py` exposes
+`Module.retromContentIOAsyncify` and `Module.retromWhenAsyncifyDone`, suppresses
+premature `MainLoop.resume()` during suspended startup, and preserves `doReadv`
+iovec/stream state across Asyncify unwind/rewind cycles.
+
 ## Checks
 
 `python3 .github/rpg-runtime/test-cdic-timing.py` compiles the production CDIC
@@ -27,6 +43,11 @@ initialization and timer methods against a minimal device test double. It checks
 read startup, subsequent sector cadence, cancellation, stop-marker handling and
 sound-map restart without any game or BIOS. `--revision <commit>` runs the same
 assertions against an earlier production implementation.
+
+`python3 .github/rpg-runtime/test-expose-content-io-asyncify.py` verifies
+`posixfile.cpp`'s Emscripten `lseek`+`read` path, `expose-content-io-asyncify.py`
+negative/idempotency checks, multi-iovec `doReadv` unwind/rewind behavior in Node,
+and (with `--built-js`/`--built-wasm`) the linked EmulatorJS core output.
 
 Manual product validation uses operator-supplied games and BIOS through Retrom's
 PFB import, preview, launch, checkpoint and restore flows. Check fresh startup,
